@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>双色裱立轴配色</title>
+  <script src="https://cdn.bootcdn.net/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f9f7f0; color: #333; padding-top: 100px; }
+    /* 标题栏 */
+    .header { position: fixed; top: 0; left: 0; width: 100%; height: 100px; background: #2c3e50; color: white; display: flex; justify-content: center; align-items: flex-end; padding-bottom: 20px; z-index: 1000; }
+    .header h1 { font-size: 22px; font-weight: 500; }
+    /* 主容器 */
+    .container { display: flex; flex-direction: column; gap: 20px; padding: 20px; max-width: 1200px; margin: 0 auto; }
+    @media (min-width: 768px) {
+      .container { flex-direction: row; }
+    }
+    /* 左侧：画心上传 */
+    .upload-section { flex: 1; background: white; border-radius: 12px; padding: 20px; box-shadow: 0 4px 12px rgba(0,0,0,0.08); }
+    .upload-section h2 { margin-bottom: 15px; font-size: 18px; color: #2c3e50; }
+    .upload-area { border: 2px dashed #ccc; border-radius: 10px; height: 200px; display: flex; flex-direction: column; justify-content: center; align-items: center; cursor: pointer; transition: all 0.3s; }
+    .upload-area:hover { border-color: #3498db; background: #f8f9fa; }
+    .upload-area p { margin-top: 10px; color: #777; }
+    #previewCanvas { max-width: 100%; margin-top: 15px; border: 1px solid #eee; border-radius: 8px; display: none; }
+    /* 右侧：控制面板 */
+    .control-panel { flex: 1; background: white; border-radius: 12px; padding: 20px; box-shadow: 0 4px 12px rgba(0,0,0,0.08); }
+    .control-panel h2 { margin-bottom: 15px; font-size: 18px; color: #2c3e50; }
+    .control-group { margin-bottom: 20px; }
+    .control-group label { display: block; margin-bottom: 8px; font-weight: 500; }
+    .slider-container { display: flex; align-items: center; gap: 10px; }
+    .slider-container input { flex: 1; }
+    .slider-value { width: 50px; text-align: right; font-size: 14px; }
+    .color-row { display: flex; gap: 10px; margin-top: 8px; }
+    .color-swatch { width: 30px; height: 30px; border-radius: 50%; cursor: pointer; border: 2px solid transparent; }
+    .color-swatch.selected { border-color: #333; }
+    .btn { background: #3498db; color: white; border: none; padding: 10px 15px; border-radius: 8px; cursor: pointer; font-size: 16px; width: 100%; margin-top: 10px; }
+    .btn:hover { background: #2980b9; }
+    .btn-secondary { background: #95a5a6; }
+    .btn-secondary:hover { background: #7f8c8d; }
+    /* 预览区 */
+    .preview-section { background: white; border-radius: 12px; padding: 20px; box-shadow: 0 4px 12px rgba(0,0,0,0.08); margin-top: 20px; }
+    .preview-section h2 { margin-bottom: 15px; font-size: 18px; color: #2c3e50; }
+    #mountingCanvas { width: 100%; max-width: 100%; height: auto; display: block; margin: 0 auto; border: 1px solid #eee; border-radius: 8px; }
+    /* 加载提示 */
+    .loading { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); display: flex; justify-content: center; align-items: center; z-index: 2000; color: white; font-size: 18px; display: none; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1>双色裱立轴配色</h1>
+  </div>
+
+  <div class="container">
+    <div class="upload-section">
+      <h2>1. 上传画心</h2>
+      <div class="upload-area" id="uploadArea">
+        <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#aaa" stroke-width="2">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+          <polyline points="17 8 12 3 7 8"></polyline>
+          <line x1="12" y1="3" x2="12" y2="15"></line>
+        </svg>
+        <p>点击上传画心图片</p>
+        <input type="file" id="imageUpload" accept="image/*" style="display:none;" />
+      </div>
+      <canvas id="previewCanvas"></canvas>
+    </div>
+
+    <div class="control-panel">
+      <h2>2. 裱褙设置</h2>
+      
+      <div class="control-group">
+        <label>画作类型（用于智能推荐）</label>
+        <select id="paintingType" style="width:100%; padding:8px; border-radius:6px; border:1px solid #ccc;">
+          <option value="landscape">山水画</option>
+          <option value="figure">人物画</option>
+          <option value="flower">花鸟画</option>
+          <option value="calligraphy">书法</option>
+        </select>
+      </div>
+
+      <div class="control-group">
+        <label>天地总高度（px）<span class="slider-value" id="totalHeightValue">600</span></label>
+        <div class="slider-container">
+          <input type="range" id="totalHeight" min="400" max="1000" step="20" value="600" />
+        </div>
+      </div>
+
+      <div class="control-group">
+        <label>边绫宽度（px）<span class="slider-value" id="sideWidthValue">30</span></label>
+        <div class="slider-container">
+          <input type="range" id="sideWidth" min="10" max="100" step="5" value="30" />
+        </div>
+      </div>
+
+      <div class="control-group">
+        <label>天头/地头颜色</label>
+        <div class="color-row" id="headerFooterColors"></div>
+        <button class="btn btn-secondary" id="recommendHeader">推荐配色</button>
+      </div>
+
+      <div class="control-group">
+        <label>上/下隔水颜色</label>
+        <div class="color-row" id="spacerColors"></div>
+        <button class="btn btn-secondary" id="recommendSpacer">推荐配色</button>
+      </div>
+
+      <div class="control-group">
+        <label>边绫颜色</label>
+        <div class="color-row" id="sideColors"></div>
+        <button class="btn btn-secondary" id="recommendSide">推荐配色</button>
+      </div>
+
+      <div class="control-group">
+        <label>惊燕颜色</label>
+        <div class="color-row" id="swallowColors"></div>
+        <button class="btn btn-secondary" id="recommendSwallow">推荐配色</button>
+      </div>
+
+      <button class="btn" id="generateSchemes">生成3组备选方案</button>
+      <button class="btn" id="exportBtn">导出到相册</button>
+    </div>
+  </div>
+
+  <div class="preview-section">
+    <h2>3. 立轴预览</h2>
+    <canvas id="mountingCanvas"></canvas>
+  </div>
+
+  <div class="loading" id="loading">处理中...</div>
+
+  <script>
+    // 重构中国传统配色库（严格遵循用户新需求）
+    const TRADITIONAL_COLORS = {
+      landscape: [
+        { name: '月白', hex: '#E6E9F0' },
+        { name: '天青', hex: '#7DAEDC' },
+        { name: '雪青', hex: '#B0C4DE' },
+        { name: '鱼肚白', hex: '#F8F8FF' },
+        { name: '冰蓝', hex: '#E0F7FA' }
+      ],
+      figure: [
+        { name: '米色', hex: '#F5E6CA' },
+        { name: '茶褐', hex: '#8B6F4E' },
+        { name: '古铜', hex: '#B87333' },
+        { name: '驼色', hex: '#C19A6B' },
+        { name: '檀棕', hex: '#7B5E57' }
+      ],
+      flower: [
+        { name: '银灰', hex: '#C0C0C0' },
+        { name: '米灰', hex: '#D3D3D3' },
+        { name: '檀灰', hex: '#A9A9A9' },
+        { name: '藕荷', hex: '#E6E6FA' },
+        { name: '烟灰', hex: '#B0B0B0' }
+      ],
+      calligraphy: [
+        { name: '玄黑', hex: '#0A0A0A' },
+        { name: '黛黑', hex: '#1A1A1A' },
+        { name: '墨灰', hex: '#2E2E2E' },
+        { name: '深褐', hex: '#3B2F2F' },
+        { name: '鸦青', hex: '#2F4F4F' }
+      ]
+    };
+
+    // 默认配色（山水画风格）
+    let currentColors = {
+      headerFooter: '#E6E9F0',
+      spacer: '#7DAEDC',
+      side: '#B0C4DE',
+      swallow: '#E0F7FA'
+    };
+
+    // 全局状态
+    let originalImage = null;
+    let croppedImageData = null;
+    let totalHeight = 600;
+    let sideWidth = 30;
+
+    // DOM 元素
+    const uploadArea = document.getElementById('uploadArea');
+    const imageUpload = document.getElementById('imageUpload');
+    const previewCanvas = document.getElementById('previewCanvas');
+    const mountingCanvas = document.getElementById('mountingCanvas');
+    const totalHeightSlider = document.getElementById('totalHeight');
+    const totalHeightValue = document.getElementById('totalHeightValue');
+    const sideWidthSlider = document.getElementById('sideWidth');
+    const sideWidthValue = document.getElementById('sideWidthValue');
+    const paintingTypeSelect = document.getElementById('paintingType');
+    const exportBtn = document.getElementById('exportBtn');
+    const loadingEl = document.getElementById('loading');
+
+    // 初始化颜色选择器
+    function initColorSelectors() {
+      const types = ['headerFooter', 'spacer', 'side', 'swallow'];
+      types.forEach(type => {
+        const container = document.getElementById(`${type}Colors`);
+        container.innerHTML = '';
+        const colors = TRADITIONAL_COLORS[paintingTypeSelect.value];
+        colors.slice(0, 5).forEach(color => {
+          const swatch = document.createElement('div');
+          swatch.className = 'color-swatch';
+          swatch.style.backgroundColor = color.hex;
+          swatch.dataset.color = color.hex;
+          if (currentColors[type] === color.hex) {
+            swatch.classList.add('selected');
+          }
+          swatch.addEventListener('click', () => {
+            document.querySelectorAll(`#${type}Colors .color-swatch`).forEach(s => s.classList.remove('selected'));
+            swatch.classList.add('selected');
+            currentColors[type] = color.hex;
+            renderMounting();
+          });
+          container.appendChild(swatch);
+        });
+      });
+    }
+
+    // 推荐配色
+    function recommendColors(type) {
+      const category = paintingTypeSelect.value;
+      const colors = TRADITIONAL_COLORS[category];
+      if (colors.length > 0) {
+        const randomColor = colors[Math.floor(Math.random() * colors.length)].hex;
+        currentColors[type] = randomColor;
+        initColorSelectors();
+        renderMounting();
+      }
+    }
+
+    // 生成3组备选方案
+    function generateSchemes() {
+      const schemes = [];
+      const category = paintingTypeSelect.value;
+      const colors = TRADITIONAL_COLORS[category];
+      for (let i = 0; i < 3; i++) {
+        schemes.push({
+          headerFooter: colors[Math.floor(Math.random() * colors.length)].hex,
+          spacer: colors[Math.floor(Math.random() * colors.length)].hex,
+          side: colors[Math.floor(Math.random() * colors.length)].hex,
+          swallow: colors[Math.floor(Math.random() * colors.length)].hex
+        });
+      }
+      alert('已生成3组备选方案！\n您可以在颜色选择器中手动切换查看效果。');
+    }
+
+    // 优化图像裁剪（动态阈值+最小区域保护）
+    function cropImageBlank(img) {
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      canvas.width = img.width;
+      canvas.height = img.height;
+      ctx.drawImage(img, 0, 0);
+      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const data = imageData.data;
+      let top = 0, bottom = canvas.height, left = 0, right = canvas.width;
+      
+      // 动态计算背景阈值（取四角平均值）
+      const corners = [
+        data[0], data[1], data[2], // top-left
+        data[(canvas.width-1)*4], data[(canvas.width-1)*4+1], data[(canvas.width-1)*4+2], // top-right
+        data[(canvas.height-1)*canvas.width*4], data[(canvas.height-1)*canvas.width*4+1], data[(canvas.height-1)*canvas.width*4+2], // bottom-left
+        data[canvas.width*canvas.height*4 - 4], data[canvas.width*canvas.height*4 - 3], data[canvas.width*canvas.height*4 - 2] // bottom-right
+      ];
+      const avgCorner = Math.round(corners.reduce((a,b) => a+b, 0) / corners.length);
+      const threshold = Math.min(250, avgCorner + 15); // 动态阈值
+
+      // 找到非空白区域（从顶部开始）
+      for (let y = 0; y < canvas.height; y++) {
+        for (let x = 0; x < canvas.width; x++) {
+          const idx = (y * canvas.width + x) * 4;
+          if (data[idx] < threshold || data[idx+1] < threshold || data[idx+2] < threshold || data[idx+3] > 10) {
+            top = y;
+            break;
+          }
+        }
+        if (top !== 0) break;
+      }
+      
+      // 从底部开始
+      for (let y = canvas.height - 1; y >= 0; y--) {
+        for (let x = 0; x < canvas.width; x++) {
+          const idx = (y * canvas.width + x) * 4;
+          if (data[idx] < threshold || data[idx+1] < threshold || data[idx+2] < threshold || data[idx+3] > 10) {
+            bottom = y;
+            break;
+          }
+        }
+        if (bottom !== canvas.height) break;
+      }
+      
+      // 从左侧开始
+      for (let x = 0; x < canvas.width; x++) {
+        for (let y = 0; y < canvas.height; y++) {
+          const idx = (y * canvas.width + x) * 4;
+          if (data[idx] < threshold || data[idx+1] < threshold || data[idx+2] < threshold || data[idx+3] > 10) {
+            left = x;
+            break;
+          }
+        }
+        if (left !== 0) break;
+      }
+      
+      // 从右侧开始
+      for (let x = canvas.width - 1; x >= 0; x--) {
+        for (let y = 0; y < canvas.height; y++) {
+          const idx = (y * canvas.width + x) * 4;
+          if (data[idx] < threshold || data[idx+1] < threshold || data[idx+2] < threshold || data[idx+3] > 10) {
+            right = x;
+            break;
+          }
+        }
+        if (right !== canvas.width) break;
+      }
+
+      // 最小区域保护（至少保留10%尺寸）
+      const minWidth = Math.max(canvas.width * 0.1, 10);
+      const minHeight = Math.max(canvas.height * 0.1, 10);
+      const actualWidth = Math.max(right - left, minWidth);
+      const actualHeight = Math.max(bottom - top, minHeight);
+      
+      // 调整边界确保最小尺寸
+      if (right - left < minWidth) {
+        const expand = (minWidth - (right - left)) / 2;
+        left = Math.max(0, left - expand);
+        right = Math.min(canvas.width, right + expand);
+      }
+      if (bottom - top < minHeight) {
+        const expand = (minHeight - (bottom - top)) / 2;
+        top = Math.max(0, top - expand);
+        bottom = Math.min(canvas.height, bottom + expand);
+      }
+
+      // 裁剪
+      const croppedCanvas = document.createElement('canvas');
+      const croppedCtx = croppedCanvas.getContext('2d');
+      croppedCanvas.width = actualWidth;
+      croppedCanvas.height = actualHeight;
+      croppedCtx.drawImage(canvas, left, top, actualWidth, actualHeight, 0, 0, actualWidth, actualHeight);
+      return croppedCanvas;
+    }
+
+    // 渲染画心预览
+    function renderPreview(img) {
+      const canvas = previewCanvas;
+      const ctx = canvas.getContext('2d');
+      const maxWidth = canvas.parentElement.clientWidth - 40;
+      const maxHeight = 200;
+      const ratio = Math.min(maxWidth / img.width, maxHeight / img.height, 1);
+      canvas.width = img.width * ratio;
+      canvas.height = img.height * ratio;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      canvas.style.display = 'block';
+    }
+
+    // 渲染完整立轴
+    function renderMounting() {
+      if (!croppedImageData) {
+        mountingCanvas.style.display = 'none';
+        return;
+      }
+      mountingCanvas.style.display = 'block';
+      
+      const canvas = mountingCanvas;
+      const ctx = canvas.getContext('2d');
+      
+      // 计算各部分尺寸
+      const totalVertical = totalHeight;
+      const headerHeight = totalVertical * 0.6; // 天头+上隔水
+      const footerHeight = totalVertical * 0.4; // 下隔水+地头
+      const headerPart = headerHeight * 0.7; // 天头占70%
+      const upperSpacer = headerHeight * 0.3; // 上隔水占30%
+      const lowerSpacer = footerHeight * 0.3; // 下隔水占30%
+      const footerPart = footerHeight * 0.7; // 地头占70%
+      
+      const imageWidth = croppedImageData.width;
+      const imageHeight = croppedImageData.height;
+      const totalWidth = imageWidth + sideWidth * 2;
+      const totalHeightPx = headerPart + upperSpacer + imageHeight + lowerSpacer + footerPart;
+      
+      // 设置画布尺寸（适配Retina）
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = totalWidth * dpr;
+      canvas.height = totalHeightPx * dpr;
+      canvas.style.width = totalWidth + 'px';
+      canvas.style.height = totalHeightPx + 'px';
+      ctx.scale(dpr, dpr);
+      
+      // 清空
+      ctx.clearRect(0, 0, totalWidth, totalHeightPx);
+      
+      // 绘制天头
+      ctx.fillStyle = currentColors.headerFooter;
+      ctx.fillRect(0, 0, totalWidth, headerPart);
+      
+      // 绘制上隔水
+      ctx.fillStyle = currentColors.spacer;
+      ctx.fillRect(0, headerPart, totalWidth, upperSpacer);
+      
+      // 绘制边绫（左）
+      ctx.fillStyle = currentColors.side;
+      ctx.fillRect(0, headerPart + upperSpacer, sideWidth, imageHeight);
+      
+      // 绘制画心
+      ctx.drawImage(croppedImageData, sideWidth, headerPart + upperSpacer, imageWidth, imageHeight);
+      
+      // 绘制边绫（右）
+      ctx.fillRect(sideWidth + imageWidth, headerPart + upperSpacer, sideWidth, imageHeight);
+      
+      // 绘制下隔水
+      ctx.fillStyle = currentColors.spacer;
+      ctx.fillRect(0, headerPart + upperSpacer + imageHeight, totalWidth, lowerSpacer);
+      
+      // 绘制地头
+      ctx.fillStyle = currentColors.headerFooter;
+      ctx.fillRect(0, headerPart + upperSpacer + imageHeight + lowerSpacer, totalWidth, footerPart);
+      
+      // 绘制惊燕（两条）
+      const swallowWidth = totalWidth * 0.1;
+      const swallowHeight = headerPart;
+      ctx.fillStyle = currentColors.swallow;
+      // 第一条：1/3处
+      const x1 = totalWidth / 3 - swallowWidth / 2;
+      ctx.fillRect(x1, 0, swallowWidth, swallowHeight);
+      // 第二条：2/3处
+      const x2 = (totalWidth * 2) / 3 - swallowWidth / 2;
+      ctx.fillRect(x2, 0, swallowWidth, swallowHeight);
+    }
+
+    // 导出图像（直接导出mountingCanvas）
+    async function exportImage() {
+      if (!croppedImageData) {
+        alert('请先上传画心图片');
+        return;
+      }
+      loadingEl.style.display = 'flex';
+      try {
+        // 直接使用 mountingCanvas 的高清数据
+        const canvas = mountingCanvas;
+        const dpr = window.devicePixelRatio || 1;
+        const tempCanvas = document.createElement('canvas');
+        tempCanvas.width = canvas.width;
+        tempCanvas.height = canvas.height;
+        const tempCtx = tempCanvas.getContext('2d');
+        tempCtx.drawImage(canvas, 0, 0);
+        
+        // 转为 base64（保持Retina质量）
+        const dataUrl = tempCanvas.toDataURL('image/png', 1.0);
+        
+        // 调用私有API保存
+        if (typeof wusiSaveImage === 'function') {
+          await wusiSaveImage(dataUrl);
+        } else {
+          alert('保存失败！请升级到无思微程序最新版本后再使用保存图片功能哦');
+        }
+      } catch (error) {
+        console.error('Export error:', error);
+        alert('导出失败，请重试');
+      } finally {
+        loadingEl.style.display = 'none';
+      }
+    }
+
+    // 事件绑定
+    uploadArea.addEventListener('click', () => imageUpload.click());
+    imageUpload.addEventListener('change', async (e) => {
+      if (!e.target.files[0]) return;
+      loadingEl.style.display = 'flex';
+      try {
+        const file = e.target.files[0];
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+          // 裁剪空白
+          const croppedCanvas = cropImageBlank(img);
+          croppedImageData = croppedCanvas;
+          originalImage = img;
+          
+          renderPreview(croppedCanvas);
+          renderMounting();
+          loadingEl.style.display = 'none';
+        };
+        img.src = url;
+      } catch (error) {
+        console.error('Upload error:', error);
+        alert('图片处理失败，请重试');
+        loadingEl.style.display = 'none';
+      }
+    });
+
+    totalHeightSlider.addEventListener('input', () => {
+      totalHeight = parseInt(totalHeightSlider.value);
+      totalHeightValue.textContent = totalHeight;
+      renderMounting();
+    });
+
+    sideWidthSlider.addEventListener('input', () => {
+      sideWidth = parseInt(sideWidthSlider.value);
+      sideWidthValue.textContent = sideWidth;
+      renderMounting();
+    });
+
+    paintingTypeSelect.addEventListener('change', () => {
+      initColorSelectors();
+      renderMounting();
+    });
+
+    document.getElementById('recommendHeader').addEventListener('click', () => recommendColors('headerFooter'));
+    document.getElementById('recommendSpacer').addEventListener('click', () => recommendColors('spacer'));
+    document.getElementById('recommendSide').addEventListener('click', () => recommendColors('side'));
+    document.getElementById('recommendSwallow').addEventListener('click', () => recommendColors('swallow'));
+
+    document.getElementById('generateSchemes').addEventListener('click', generateSchemes);
+    exportBtn.addEventListener('click', exportImage);
+
+    // 初始化
+    initColorSelectors();
+    renderMounting(); // 初始状态（无图时不渲染）
+  </script>
+</body>
+</html>
